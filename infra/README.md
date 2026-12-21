@@ -32,6 +32,14 @@ Bootstrap keeps its own state locally (`terraform.tfstate` is ignored). Keep tha
 - `allowed_ingress_cidr` and `alarm_email` are placeholders in `infra/app/terraform.tfvars.example`; real values must only be supplied through untracked tfvars or GitHub Environment secrets.
 - Trivy config scan baseline exceptions are documented with rationale in `.trivyignore.yaml`.
 
+## Least-privilege IAM lessons learned
+
+Real AWS deploy and teardown runs surfaced provider/API calls that are not obvious from the Terraform configuration alone. Keep adding only the specific action reported by the `AccessDenied` response, scoped to the narrowest resource ARN the API supports, rather than broadening to service wildcards.
+
+- `dynamodb:DescribeContinuousBackups` — required by the AWS provider v6 refresh of `aws_dynamodb_table` even though PITR was intentionally not configured.
+- `ec2:DescribeNetworkInterfaces` — required during `terraform destroy` when deleting the security group and subnets, even though the service has no load balancer.
+- CloudWatch Logs tagging uses the current `ListTagsForResource`/`TagResource`/`UntagResource` actions instead of the deprecated log-group tagging actions.
+
 ## Manual deploy workflow
 
 `.github/workflows/deploy.yml` is triggered only by `workflow_dispatch`; it never runs on push or pull request.
