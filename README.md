@@ -153,7 +153,7 @@ No AWS credentials, OIDC, registry pushes or deployments are configured in the w
 
 - **Complete and verified locally:** application, scheduler, storage backends, REST API, Prometheus metrics, JSON logging, tests, Docker image build and Docker Compose with real DynamoDB Local (table schema, TTL, conditional writes and persisted checks across scheduled slots verified). Ruff lint/format, pytest, Bandit, pip-audit, the Docker build and a Trivy image scan were run locally with no findings. The DynamoDB repository is also verified against Moto's DynamoDB implementation.
 - **Prepared but not executed on GitHub yet:** the GitHub Actions workflow itself (including its pinned-action wrappers and Terraform job).
-- **Prepared offline:** `infra/bootstrap` Terraform stack for the S3 state bucket, GitHub OIDC provider/deploy role, ECR repository and ECS task roles. It validates with Terraform 1.11.0; nothing has been planned or applied against AWS.
-- **Deferred:** `infra/app` Terraform, GitHub OIDC deployment workflow, CloudWatch alarms and rollback runbook. AWS deployment awaits explicit approval; no AWS resources were created and no AWS credentials were configured.
+- **Prepared offline:** `infra/bootstrap` Terraform stack for the S3 state bucket, GitHub OIDC provider/deploy role, ECR repository and ECS task roles; `infra/app` network, DynamoDB table and observability resources. Both roots validate with Terraform 1.11.0; nothing has been planned or applied against AWS.
+- **Deferred:** `infra/app/ecs.tf`, CloudWatch alarms, GitHub OIDC deployment workflow and rollback runbook. AWS deployment awaits explicit approval; no AWS resources were created and no AWS credentials were configured.
 
 DynamoDB Local currently runs with `-inMemory`; stopping and removing its container deletes all stored checks. The Compose stack uses `amazon/dynamodb-local:latest` (observed version 3.3.2) and should be pinned to a tested tag before CI or shared use.
