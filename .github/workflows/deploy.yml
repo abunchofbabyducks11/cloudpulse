@@ -171,19 +171,59 @@ jobs:
         working-directory: infra/app
         run: |
           set -euo pipefail
-          echo "cluster_name=$(terraform output -raw ecs_cluster_name)" >> "$GITHUB_OUTPUT"
-          echo "service_name=$(terraform output -raw ecs_service_name)" >> "$GITHUB_OUTPUT"
+          {
+            echo "cluster_name=$(terraform output -raw ecs_cluster_name)"
+            echo "service_name=$(terraform output -raw ecs_service_name)"
+            echo "task_definition_arn=$(terraform output -raw ecs_task_definition_arn)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Wait for ECS service to stabilize
         if: ${{ !inputs.destroy }}
         env:
           CLUSTER_NAME: ${{ steps.outputs.outputs.cluster_name }}
           SERVICE_NAME: ${{ steps.outputs.outputs.service_name }}
+          EXPECTED_TASK_DEFINITION_ARN: ${{ steps.outputs.outputs.task_definition_arn }}
         run: |
+          set -euo pipefail
           aws ecs wait services-stable \
             --cluster "$CLUSTER_NAME" \
             --services "$SERVICE_NAME" \
             --region "$AWS_REGION"
+
+          SERVICE_JSON=$(aws ecs describe-services \
+            --cluster "$CLUSTER_NAME" \
+            --services "$SERVICE_NAME" \
+            --region "$AWS_REGION" \
+            --output json)
+
+          if ! printf '%s\n' "$SERVICE_JSON" | jq -e '.services | length == 1' >/dev/null; then
+            echo "::error::Could not describe ECS service ${SERVICE_NAME} in cluster ${CLUSTER_NAME}."
+            exit 1
+          fi
+
+          echo "Latest ECS service events:"
+          printf '%s\n' "$SERVICE_JSON" | jq -r '.services[0].events[:10][] | "\(.createdAt) \(.message)"'
+
+          PRIMARY_JSON=$(printf '%s\n' "$SERVICE_JSON" | jq -c 'first(.services[0].deployments[] | select(.status == "PRIMARY")) // empty')
+          if [ -z "$PRIMARY_JSON" ]; then
+            echo "::error::No PRIMARY deployment found for ECS service ${SERVICE_NAME}."
+            exit 1
+          fi
+
+          ROLLOUT_STATE=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.rolloutState // "UNKNOWN"')
+          DEPLOYED_TASK_DEFINITION=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.taskDefinition // ""')
+          echo "PRIMARY deployment rolloutState: ${ROLLOUT_STATE}"
+          echo "PRIMARY deployment task definition: ${DEPLOYED_TASK_DEFINITION}"
+          echo "Expected Terraform task definition: ${EXPECTED_TASK_DEFINITION_ARN}"
+
+          if [ -z "$EXPECTED_TASK_DEFINITION_ARN" ]; then
+            echo "::error::Terraform did not return an expected ECS task definition ARN."
+            exit 1
+          fi
+          if [ "$ROLLOUT_STATE" != "COMPLETED" ] || [ "$DEPLOYED_TASK_DEFINITION" != "$EXPECTED_TASK_DEFINITION_ARN" ]; then
+            echo "::error::ECS PRIMARY deployment is not COMPLETED with the task definition applied by Terraform; possible circuit-breaker rollback."
+            exit 1
+          fi
 
       - name: Print verification instructions
         if: ${{ !inputs.destroy }}

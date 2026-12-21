@@ -198,11 +198,12 @@ data "aws_iam_policy_document" "github_deploy" {
     sid    = "CloudWatchLogsManagement"
     effect = "Allow"
 
+    # AWS provider v6 uses the current resource tagging API; the legacy
+    # ListTagsLogGroup/TagLogGroup/UntagLogGroup actions are deprecated.
     actions = [
       "logs:CreateLogGroup",
       "logs:DeleteLogGroup",
       "logs:ListTagsForResource",
-      "logs:ListTagsLogGroup",
       "logs:PutRetentionPolicy",
       "logs:TagResource",
       "logs:UntagResource",
