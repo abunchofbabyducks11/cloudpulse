@@ -1,0 +1,19 @@
+# Step 2 example for the future infra/app stack (no app resources are defined yet).
+# Copy to terraform.tfvars (ignored by Git) only when you are ready to plan/apply.
+aws_region   = "us-east-1"
+project_name = "cloudpulse"
+environment  = "dev"
+table_name   = "cloudpulse-checks"
+
+# Full image URI, for example:
+# 123456789012.dkr.ecr.us-east-1.amazonaws.com/cloudpulse-dev:REPLACE_WITH_GIT_SHA
+container_image = "REPLACE_WITH_ECR_IMAGE_URI"
+
+# Placeholder only. Replace with your current public IP /32 at Stage 7.
+# Never use 0.0.0.0/0.
+allowed_ingress_cidr = "203.0.113.10/32"
+
+# Placeholder only. Replace with your real address and confirm the SNS email subscription at Stage 7.
+alarm_email = "alerts@example.com"
+
+log_retention_days = 14

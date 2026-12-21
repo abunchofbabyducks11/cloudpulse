@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (ignored by Git) only when you are ready to plan/apply.
+aws_region         = "us-east-1"
+project_name       = "cloudpulse"
+environment        = "dev"
+table_name         = "cloudpulse-checks"
+github_repository  = "abunchofbabyducks11/cloudpulse"
+github_environment = "production"
+
+# OIDC sub claim prefix before ":environment:<env>".
+# Leave unset to derive the legacy format from github_repository:
+#   repo:abunchofbabyducks11/cloudpulse
+# For a repository using GitHub's immutable subject format, set the exact prefix
+# from your OIDC token instead, for example:
+# github_oidc_sub_claim_prefix = "repo:abunchofbabyducks11@<OWNER-ID>/cloudpulse@<REPO-ID>"
