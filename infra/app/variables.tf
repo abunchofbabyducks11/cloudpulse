@@ -56,6 +56,7 @@ variable "vpc_cidr_block" {
 variable "allowed_ingress_cidr" {
   description = "IPv4 CIDR allowed to reach TCP 8000 on the task; use your public IP /32. Must not be 0.0.0.0/0 or ::/0."
   type        = string
+  sensitive   = true
 
   validation {
     condition = (
@@ -70,6 +71,7 @@ variable "allowed_ingress_cidr" {
 variable "alarm_email" {
   description = "Email address subscribed to CloudPulse SNS alarm notifications."
   type        = string
+  sensitive   = true
 
   validation {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alarm_email))

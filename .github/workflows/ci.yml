@@ -52,18 +52,22 @@ jobs:
       - name: Build container image
         run: docker build -t cloudpulse:ci .
       - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        # v0.36.0 pins aquasecurity/setup-trivy v0.2.6 internally.
+        # version pins the Trivy binary explicitly (v0.70.0, not v0.69.4).
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: cloudpulse:ci
           format: table
           exit-code: "1"
           ignore-unfixed: true
           severity: HIGH,CRITICAL
+          version: "v0.70.0"
+          hide-progress: true
 
   terraform:
-    name: Terraform format and validate
+    name: Terraform format, validate and config scan
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -93,3 +97,16 @@ jobs:
             terraform -chdir="${directory}" init -backend=false -input=false
             terraform -chdir="${directory}" validate
           done < <(find . -name '*.tf' -not -path './.git/*' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)
+      - name: Scan Terraform configuration with Trivy
+        # Offline IaC misconfiguration scan. Documented baseline exceptions live
+        # in .trivyignore.yaml with rationale.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          version: "v0.70.0"
+          hide-progress: true
+          trivyignores: .trivyignore.yaml

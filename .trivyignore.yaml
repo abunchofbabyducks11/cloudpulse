@@ -1,0 +1,101 @@
+# Accepted baseline trade-offs for the offline CloudPulse Terraform MVP.
+# Each entry is scoped to a finding and file and carries a rationale.
+# Revisit these before treating the stack as a production workload.
+misconfigurations:
+  - id: AWS-0024
+    paths:
+      - app/data.tf
+    statement: >-
+      DynamoDB point-in-time recovery is intentionally disabled for the
+      short-lived demo table to avoid backup/storage cost. The API retention
+      window and TTL remain enabled in application code and Terraform.
+    expired_at: 2027-12-31
+
+  - id: AWS-0025
+    paths:
+      - app/data.tf
+    statement: >-
+      DynamoDB uses default AWS-owned encryption instead of a customer-managed
+      KMS key to avoid an extra monthly KMS key cost and key-policy complexity.
+    expired_at: 2027-12-31
+
+  - id: AWS-0034
+    paths:
+      - app/ecs.tf
+    statement: >-
+      ECS Container Insights is intentionally disabled to avoid CloudWatch
+      Container Insights charges. The baseline uses free ECS metrics
+      (LiveTaskCount, CPUUtilization, MemoryUtilization) and container logs.
+    expired_at: 2027-12-31
+
+  - id: AWS-0104
+    paths:
+      - app/network.tf
+    statement: >-
+      Outbound TCP 80/443 to the internet is required for HTTP(S) monitoring
+      targets, ECR image pulls, CloudWatch Logs and DynamoDB. Inbound access is
+      restricted to allowed_ingress_cidr on TCP 8000 only.
+    expired_at: 2027-12-31
+
+  - id: AWS-0164
+    paths:
+      - app/network.tf
+    statement: >-
+      Public subnets map public IPs intentionally: the single Fargate task
+      needs outbound internet without a NAT Gateway (~$32+/month). Task
+      ingress remains restricted by the task security group.
+    expired_at: 2027-12-31
+
+  - id: AWS-0178
+    paths:
+      - app/network.tf
+    statement: >-
+      VPC Flow Logs are intentionally omitted from the baseline to avoid
+      CloudWatch Logs ingestion/storage cost. They should be enabled before
+      any production or shared-account use.
+    expired_at: 2027-12-31
+
+  - id: AWS-0017
+    paths:
+      - app/observability.tf
+    statement: >-
+      The CloudWatch log group relies on default service-side encryption
+      rather than a customer-managed KMS key to avoid KMS cost and additional
+      key-policy permissions.
+    expired_at: 2027-12-31
+
+  - id: AWS-0095
+    paths:
+      - app/observability.tf
+    statement: >-
+      The SNS alarm topic carries only operational alert metadata. SSE-SNS is
+      not enabled in the baseline to avoid extra KMS configuration and
+      permissions for CloudWatch alarm delivery; revisit for production.
+    expired_at: 2027-12-31
+
+  - id: AWS-0033
+    paths:
+      - bootstrap/ecr.tf
+    statement: >-
+      The ECR repository uses AES256 default encryption instead of a
+      customer-managed KMS key to avoid an extra monthly KMS cost. Immutable
+      tags and scan-on-push remain enabled.
+    expired_at: 2027-12-31
+
+  - id: AWS-0089
+    paths:
+      - bootstrap/state.tf
+    statement: >-
+      S3 server access logging is intentionally omitted from the private
+      Terraform state bucket to avoid a second logging bucket. Versioning,
+      SSE, public-access blocking and TLS-only policy remain enabled.
+    expired_at: 2027-12-31
+
+  - id: AWS-0132
+    paths:
+      - bootstrap/state.tf
+    statement: >-
+      Terraform state uses SSE-S3 rather than a customer-managed KMS key to
+      avoid KMS key cost and bootstrap key-policy dependencies. The bucket is
+      private, versioned and TLS-only.
+    expired_at: 2027-12-31

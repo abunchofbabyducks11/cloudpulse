@@ -1,0 +1,211 @@
+name: Deploy (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Type DEPLOY to deploy, or DESTROY when destroy is enabled"
+        required: true
+        type: string
+      destroy:
+        description: "Apply a destroy plan for infra/app instead of deploying (manual teardown only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloudpulse-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+  TF_STATE_KEY: ${{ vars.TF_STATE_KEY }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  TASK_EXECUTION_ROLE_ARN: ${{ vars.TASK_EXECUTION_ROLE_ARN }}
+  TASK_ROLE_ARN: ${{ vars.TASK_ROLE_ARN }}
+
+jobs:
+  deploy:
+    name: Manual CloudPulse deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Validate confirmation and required configuration
+        env:
+          CONFIRM_ACTION: ${{ inputs.confirm_deploy }}
+          DESTROY: ${{ inputs.destroy }}
+          ALLOWED_INGRESS_CIDR: ${{ secrets.ALLOWED_INGRESS_CIDR }}
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+        run: |
+          set -euo pipefail
+          expected="DEPLOY"
+          if [ "$DESTROY" = "true" ]; then
+            expected="DESTROY"
+          fi
+          if [ "$CONFIRM_ACTION" != "$expected" ]; then
+            echo "Refusing to continue: type ${expected} in confirm_deploy."
+            exit 1
+          fi
+          for name in AWS_REGION AWS_DEPLOY_ROLE_ARN TF_STATE_BUCKET TF_STATE_KEY ECR_REPOSITORY TASK_EXECUTION_ROLE_ARN TASK_ROLE_ARN ALLOWED_INGRESS_CIDR ALARM_EMAIL; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required GitHub Environment variable or secret: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Build deployment image
+        if: ${{ !inputs.destroy }}
+        run: docker build -t cloudpulse:deploy .
+
+      - name: Scan deployment image with Trivy
+        if: ${{ !inputs.destroy }}
+        # v0.36.0 pins aquasecurity/setup-trivy v0.2.6 internally.
+        # version pins the Trivy binary explicitly (v0.70.0, not v0.69.4).
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: cloudpulse:deploy
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          version: "v0.70.0"
+          hide-progress: true
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: cloudpulse-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: ${{ !inputs.destroy }}
+        id: ecr_login
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Push immutable image to ECR
+        if: ${{ !inputs.destroy }}
+        id: push_image
+        env:
+          REGISTRY: ${{ steps.ecr_login.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE_URI="${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+          docker tag cloudpulse:deploy "$IMAGE_URI"
+          docker push "$IMAGE_URI"
+
+      - name: Prepare Terraform variables
+        env:
+          DESTROY: ${{ inputs.destroy }}
+          IMAGE_URI: ${{ steps.push_image.outputs.image_uri }}
+          APP_VERSION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$DESTROY" = "true" ]; then
+            echo "TF_VAR_container_image=destroy-mode-unused" >> "$GITHUB_ENV"
+          else
+            if [ -z "$IMAGE_URI" ]; then
+              echo "Image push did not produce an image URI."
+              exit 1
+            fi
+            echo "TF_VAR_container_image=${IMAGE_URI}" >> "$GITHUB_ENV"
+          fi
+          echo "TF_VAR_app_version=${APP_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.11.0"
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: infra/app
+        run: |
+          terraform init -input=false -no-color \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="key=${TF_STATE_KEY}" \
+            -backend-config="region=${AWS_REGION}"
+
+      - name: Terraform plan
+        working-directory: infra/app
+        env:
+          DESTROY: ${{ inputs.destroy }}
+          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+          TF_VAR_allowed_ingress_cidr: ${{ secrets.ALLOWED_INGRESS_CIDR }}
+          TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL }}
+          TF_VAR_task_execution_role_arn: ${{ vars.TASK_EXECUTION_ROLE_ARN }}
+          TF_VAR_task_role_arn: ${{ vars.TASK_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          if [ "$DESTROY" = "true" ]; then
+            terraform plan -destroy -input=false -no-color -out=tfplan
+          else
+            terraform plan -input=false -no-color -out=tfplan
+          fi
+
+      - name: Terraform apply
+        working-directory: infra/app
+        env:
+          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+          TF_VAR_allowed_ingress_cidr: ${{ secrets.ALLOWED_INGRESS_CIDR }}
+          TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL }}
+          TF_VAR_task_execution_role_arn: ${{ vars.TASK_EXECUTION_ROLE_ARN }}
+          TF_VAR_task_role_arn: ${{ vars.TASK_ROLE_ARN }}
+        run: terraform apply -auto-approve -input=false -no-color tfplan
+
+      - name: Read Terraform outputs
+        if: ${{ !inputs.destroy }}
+        id: outputs
+        working-directory: infra/app
+        run: |
+          set -euo pipefail
+          echo "cluster_name=$(terraform output -raw ecs_cluster_name)" >> "$GITHUB_OUTPUT"
+          echo "service_name=$(terraform output -raw ecs_service_name)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for ECS service to stabilize
+        if: ${{ !inputs.destroy }}
+        env:
+          CLUSTER_NAME: ${{ steps.outputs.outputs.cluster_name }}
+          SERVICE_NAME: ${{ steps.outputs.outputs.service_name }}
+        run: |
+          aws ecs wait services-stable \
+            --cluster "$CLUSTER_NAME" \
+            --services "$SERVICE_NAME" \
+            --region "$AWS_REGION"
+
+      - name: Print verification instructions
+        if: ${{ !inputs.destroy }}
+        env:
+          APP_VERSION: ${{ github.sha }}
+        run: |
+          cat <<EOF
+          CloudPulse deployment finished for image tag ${APP_VERSION}.
+
+          From a machine allowed by ALLOWED_INGRESS_CIDR:
+            1. Find the running task's public IPv4 address in the AWS Console or with your own AWS CLI.
+            2. Verify:
+               curl http://<TASK_PUBLIC_IP>:8000/health/live
+               curl http://<TASK_PUBLIC_IP>:8000/health/ready
+               curl http://<TASK_PUBLIC_IP>:8000/api/v1/services
+            3. Confirm /health/ready reports "version": "${APP_VERSION}".
+
+          No sensitive secret values are printed by this workflow.
+          EOF
+
+      - name: Print teardown summary
+        if: ${{ inputs.destroy }}
+        run: |
+          echo "infra/app destroy plan applied."
+          echo "The bootstrap stack (S3 state bucket, OIDC role, ECR repository and task roles) remains and must be removed manually if desired."
