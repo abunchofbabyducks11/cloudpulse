@@ -49,7 +49,7 @@ Bootstrap keeps its own state locally (`terraform.tfstate` is ignored). Keep tha
 - Configure GitHub Environment `production` secrets (never committed):
   - `ALLOWED_INGRESS_CIDR` — your real public IP `/32` (never `0.0.0.0/0` or `::/0`)
   - `ALARM_EMAIL` — your real alert email address
-- The workflow builds and Trivy-scans the image, pushes an immutable `${{ github.sha }}` tag to ECR, runs Terraform init/plan/apply through OIDC, waits for `aws ecs wait services-stable`, and prints `/health/live`, `/health/ready` and version verification instructions. It does not print secret values.
+- The workflow builds and Trivy-scans the image, pushes an immutable `${{ github.sha }}` tag to ECR, runs Terraform init/plan/apply through OIDC, polls the ECS PRIMARY deployment until it completes on the Terraform-applied task definition with steady task counts (failing on failure, rollback or timeout), and prints `/health/live`, `/health/ready` and version verification instructions. It does not print secret values.
 - With `destroy=true` and confirmation `DESTROY`, it applies a Terraform destroy plan for `infra/app` only. Bootstrap teardown remains manual.
 
 ## Stage 7 preflight checklist

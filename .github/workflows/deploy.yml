@@ -185,45 +185,114 @@ jobs:
           EXPECTED_TASK_DEFINITION_ARN: ${{ steps.outputs.outputs.task_definition_arn }}
         run: |
           set -euo pipefail
-          aws ecs wait services-stable \
-            --cluster "$CLUSTER_NAME" \
-            --services "$SERVICE_NAME" \
-            --region "$AWS_REGION"
-
-          SERVICE_JSON=$(aws ecs describe-services \
-            --cluster "$CLUSTER_NAME" \
-            --services "$SERVICE_NAME" \
-            --region "$AWS_REGION" \
-            --output json)
-
-          if ! printf '%s\n' "$SERVICE_JSON" | jq -e '.services | length == 1' >/dev/null; then
-            echo "::error::Could not describe ECS service ${SERVICE_NAME} in cluster ${CLUSTER_NAME}."
-            exit 1
-          fi
-
-          echo "Latest ECS service events:"
-          printf '%s\n' "$SERVICE_JSON" | jq -r '.services[0].events[:10][] | "\(.createdAt) \(.message)"'
-
-          PRIMARY_JSON=$(printf '%s\n' "$SERVICE_JSON" | jq -c 'first(.services[0].deployments[] | select(.status == "PRIMARY")) // empty')
-          if [ -z "$PRIMARY_JSON" ]; then
-            echo "::error::No PRIMARY deployment found for ECS service ${SERVICE_NAME}."
-            exit 1
-          fi
-
-          ROLLOUT_STATE=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.rolloutState // "UNKNOWN"')
-          DEPLOYED_TASK_DEFINITION=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.taskDefinition // ""')
-          echo "PRIMARY deployment rolloutState: ${ROLLOUT_STATE}"
-          echo "PRIMARY deployment task definition: ${DEPLOYED_TASK_DEFINITION}"
-          echo "Expected Terraform task definition: ${EXPECTED_TASK_DEFINITION_ARN}"
 
           if [ -z "$EXPECTED_TASK_DEFINITION_ARN" ]; then
             echo "::error::Terraform did not return an expected ECS task definition ARN."
             exit 1
           fi
-          if [ "$ROLLOUT_STATE" != "COMPLETED" ] || [ "$DEPLOYED_TASK_DEFINITION" != "$EXPECTED_TASK_DEFINITION_ARN" ]; then
-            echo "::error::ECS PRIMARY deployment is not COMPLETED with the task definition applied by Terraform; possible circuit-breaker rollback."
-            exit 1
-          fi
+
+          POLL_INTERVAL_SECONDS=15
+          MAX_ATTEMPTS=40
+          MISMATCH_GRACE_POLLS=3
+          attempt=1
+          mismatch_polls=0
+          SERVICE_JSON=""
+
+          print_latest_events() {
+            local events_json="$SERVICE_JSON"
+            if [ -z "$events_json" ]; then
+              events_json=$(aws ecs describe-services \
+                --cluster "$CLUSTER_NAME" \
+                --services "$SERVICE_NAME" \
+                --region "$AWS_REGION" \
+                --output json 2>/dev/null || true)
+            fi
+            echo "Latest ECS service events:"
+            if [ -n "$events_json" ]; then
+              printf '%s\n' "$events_json" | jq -r '(.services[0].events // [])[:10][] | "\(.createdAt) \(.message)"' || true
+            else
+              echo "(unable to retrieve ECS service events)"
+            fi
+          }
+
+          while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
+            echo "Poll ${attempt}/${MAX_ATTEMPTS}: ECS service ${SERVICE_NAME} in cluster ${CLUSTER_NAME}"
+            poll_ok=false
+
+            if SERVICE_JSON=$(aws ecs describe-services \
+                --cluster "$CLUSTER_NAME" \
+                --services "$SERVICE_NAME" \
+                --region "$AWS_REGION" \
+                --output json); then
+              poll_ok=true
+            fi
+
+            if [ "$poll_ok" = "true" ] && printf '%s\n' "$SERVICE_JSON" | jq -e '.services | length == 1' >/dev/null 2>&1; then
+              PRIMARY_JSON=$(printf '%s\n' "$SERVICE_JSON" | jq -c 'first(.services[0].deployments[] | select(.status == "PRIMARY")) // empty')
+              if [ -z "$PRIMARY_JSON" ]; then
+                echo "No PRIMARY deployment reported yet; retrying."
+              else
+                ROLLOUT_STATE=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.rolloutState // "UNKNOWN"')
+                ROLLOUT_STATE_REASON=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.rolloutStateReason // ""')
+                DEPLOYED_TASK_DEFINITION=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.taskDefinition // ""')
+                RUNNING_COUNT=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.runningCount // 0')
+                PENDING_COUNT=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.pendingCount // 0')
+                DESIRED_COUNT=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.desiredCount // 0')
+                FAILED_TASKS=$(printf '%s\n' "$PRIMARY_JSON" | jq -r '.failedTasks // 0')
+
+                echo "PRIMARY deployment:"
+                echo "  rolloutState: ${ROLLOUT_STATE}"
+                echo "  rolloutStateReason: ${ROLLOUT_STATE_REASON}"
+                echo "  taskDefinition: ${DEPLOYED_TASK_DEFINITION}"
+                echo "  expectedTaskDefinition: ${EXPECTED_TASK_DEFINITION_ARN}"
+                echo "  runningCount: ${RUNNING_COUNT}"
+                echo "  desiredCount: ${DESIRED_COUNT}"
+                echo "  pendingCount: ${PENDING_COUNT}"
+                echo "  failedTasks: ${FAILED_TASKS}"
+
+                if [ "$ROLLOUT_STATE" = "FAILED" ]; then
+                  print_latest_events
+                  echo "::error::ECS PRIMARY deployment entered FAILED (possible circuit-breaker rollback)."
+                  exit 1
+                fi
+
+                if [ "$DEPLOYED_TASK_DEFINITION" != "$EXPECTED_TASK_DEFINITION_ARN" ]; then
+                  if [ "$ROLLOUT_STATE" = "COMPLETED" ]; then
+                    print_latest_events
+                    echo "::error::ECS PRIMARY deployment COMPLETED on unexpected task definition ${DEPLOYED_TASK_DEFINITION} (rollback detected)."
+                    exit 1
+                  fi
+                  mismatch_polls=$((mismatch_polls + 1))
+                  echo "Task definition mismatch observed (${mismatch_polls}/${MISMATCH_GRACE_POLLS}); allowing brief propagation grace."
+                  if [ "$mismatch_polls" -ge "$MISMATCH_GRACE_POLLS" ]; then
+                    print_latest_events
+                    echo "::error::ECS PRIMARY deployment task definition does not match Terraform (rollback detected)."
+                    exit 1
+                  fi
+                else
+                  mismatch_polls=0
+                  if [ "$ROLLOUT_STATE" = "COMPLETED" ] && [ "$RUNNING_COUNT" -eq "$DESIRED_COUNT" ] && [ "$PENDING_COUNT" -eq 0 ]; then
+                    print_latest_events
+                    echo "ECS PRIMARY deployment completed with the expected Terraform task definition."
+                    exit 0
+                  fi
+                  echo "Waiting for rolloutState=COMPLETED with runningCount==desiredCount and pendingCount==0..."
+                fi
+              fi
+            else
+              echo "ECS service not described on this poll; retrying."
+            fi
+
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+              break
+            fi
+            sleep "$POLL_INTERVAL_SECONDS"
+            attempt=$((attempt + 1))
+          done
+
+          print_latest_events
+          echo "::error::Timed out waiting for ECS PRIMARY deployment to complete with the expected Terraform task definition."
+          exit 1
 
       - name: Print verification instructions
         if: ${{ !inputs.destroy }}
