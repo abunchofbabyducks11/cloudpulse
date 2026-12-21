@@ -90,3 +90,127 @@ variable "log_retention_days" {
     error_message = "log_retention_days must be one of the CloudWatch Logs supported retention values."
   }
 }
+
+variable "task_execution_role_arn" {
+  description = "ARN of the ECS task execution role from the bootstrap stack."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", var.task_execution_role_arn))
+    error_message = "task_execution_role_arn must be an IAM role ARN."
+  }
+}
+
+variable "task_role_arn" {
+  description = "ARN of the ECS task role from the bootstrap stack."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", var.task_role_arn))
+    error_message = "task_role_arn must be an IAM role ARN."
+  }
+}
+
+variable "container_image" {
+  description = "Immutable ECR image URI (for example, repository URL plus a Git SHA tag)."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.container_image)) > 0
+    error_message = "container_image must not be empty."
+  }
+}
+
+variable "app_version" {
+  description = "Application version, normally the Git commit SHA of the container image."
+  type        = string
+  default     = "dev"
+}
+
+variable "app_log_level" {
+  description = "Application log level passed as CLOUDPULSE_LOG_LEVEL."
+  type        = string
+  default     = "INFO"
+
+  validation {
+    condition     = contains(["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"], var.app_log_level)
+    error_message = "app_log_level must be one of CRITICAL, ERROR, WARNING, INFO or DEBUG."
+  }
+}
+
+variable "app_retention_days" {
+  description = "Check-result retention period in days passed as CLOUDPULSE_RETENTION_DAYS."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.app_retention_days >= 1 && var.app_retention_days <= 365
+    error_message = "app_retention_days must be between 1 and 365."
+  }
+}
+
+variable "max_concurrency" {
+  description = "Maximum simultaneous checks passed as CLOUDPULSE_MAX_CONCURRENCY."
+  type        = number
+  default     = 8
+
+  validation {
+    condition     = var.max_concurrency >= 1
+    error_message = "max_concurrency must be at least 1."
+  }
+}
+
+variable "shutdown_timeout" {
+  description = "Graceful shutdown timeout in seconds passed as CLOUDPULSE_SHUTDOWN_TIMEOUT."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.shutdown_timeout >= 0
+    error_message = "shutdown_timeout must not be negative."
+  }
+}
+
+variable "cpu_alarm_threshold" {
+  description = "CPUUtilization percentage at which the ECS CPU alarm fires."
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.cpu_alarm_threshold >= 0 && var.cpu_alarm_threshold <= 100
+    error_message = "cpu_alarm_threshold must be between 0 and 100."
+  }
+}
+
+variable "memory_alarm_threshold" {
+  description = "MemoryUtilization percentage at which the ECS memory alarm fires."
+  type        = number
+  default     = 85
+
+  validation {
+    condition     = var.memory_alarm_threshold >= 0 && var.memory_alarm_threshold <= 100
+    error_message = "memory_alarm_threshold must be between 0 and 100."
+  }
+}
+
+variable "alarm_period_seconds" {
+  description = "CloudWatch alarm period in seconds."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.alarm_period_seconds >= 10
+    error_message = "alarm_period_seconds must be at least 10."
+  }
+}
+
+variable "alarm_evaluation_periods" {
+  description = "Number of consecutive periods evaluated before an alarm fires."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alarm_evaluation_periods >= 1
+    error_message = "alarm_evaluation_periods must be at least 1."
+  }
+}

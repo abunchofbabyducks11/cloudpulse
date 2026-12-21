@@ -15,5 +15,18 @@ alarm_email = "alerts@example.com"
 
 log_retention_days = 14
 
-# Added with infra/app/ecs.tf in Step 3:
-# container_image = "123456789012.dkr.ecr.us-east-1.amazonaws.com/cloudpulse-dev:REPLACE_WITH_GIT_SHA"
+# Placeholder ARNs and image URI only; replace with the bootstrap outputs and
+# the immutable Git-SHA image URI at deployment time.
+task_execution_role_arn = "arn:aws:iam::123456789012:role/cloudpulse-dev-ecs-task-execution"
+task_role_arn           = "arn:aws:iam::123456789012:role/cloudpulse-dev-ecs-task"
+container_image         = "123456789012.dkr.ecr.us-east-1.amazonaws.com/cloudpulse-dev:REPLACE_WITH_GIT_SHA"
+app_version             = "REPLACE_WITH_GIT_SHA"
+
+app_log_level            = "INFO"
+app_retention_days       = 30
+max_concurrency          = 8
+shutdown_timeout         = 10
+cpu_alarm_threshold      = 80
+memory_alarm_threshold   = 85
+alarm_period_seconds     = 60
+alarm_evaluation_periods = 2
