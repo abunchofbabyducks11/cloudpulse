@@ -2,7 +2,7 @@
 
 CloudPulse is a cloud-native service health monitoring platform. It periodically checks configured public HTTP(S) services, records availability, latency and HTTP status, and exposes the results through a REST API and Prometheus-compatible metrics.
 
-The application currently runs locally. AWS deployment infrastructure is intentionally deferred until a deployment is explicitly approved; all development and CI work is AWS-free.
+The application runs locally for development and was deployed to AWS for a live PoC run that was subsequently torn down cleanly; see [Verified AWS Deployment](#verified-aws-deployment).
 
 ## Architecture
 
@@ -141,6 +141,29 @@ The test suite uses local HTTP/HTTPS fixture servers, fake resolvers and Moto's 
 
 No AWS credentials, OIDC, registry pushes or deployments are configured in the workflow. Third-party actions are pinned to release commit SHAs.
 
+## Verified AWS Deployment
+
+CloudPulse was deployed to AWS (`us-east-1`) as a single-task ECS Fargate service using the Terraform stacks in `infra/` and the manual GitHub Actions OIDC workflow. The live PoC was verified end to end and then torn down cleanly.
+
+**Initial live smoke test** — `/health/live`, `/health/ready`, Prometheus `/metrics` output, DynamoDB item count (12), and container startup logs:
+
+![Initial live smoke test](docs/images/logs_2.png)
+
+**Stateless replacement task after a 0 → 1 scale cycle** — graceful shutdown of the first task, a new task on a new ephemeral public IP, and DynamoDB items growing from 12 to 16 with no data loss:
+
+![Stateless replacement task after scale cycle](docs/images/final.png)
+
+**Live CloudWatch alarm and SNS email** — `LiveTaskCount` missing-data alarm transitioning from `INSUFFICIENT_DATA` to `ALARM` and delivered via SNS email (redacted):
+
+![LiveTaskCount missing-data alarm email](docs/images/alarm_2.png)
+
+## Real-World IAM & Deployment Lessons Learned
+
+- **`dynamodb:DescribeContinuousBackups`:** required by the Terraform AWS provider v6 `aws_dynamodb_table` post-create read even without point-in-time recovery enabled.
+- **`ec2:DescribeNetworkInterfaces`:** required during security group and subnet teardown so EC2 can check for attached network interfaces (ENIs).
+- **CloudWatch Logs resource-tagging permissions:** AWS provider v6 uses the current `*ForResource` / `*Resource` actions (`logs:ListTagsForResource`, `logs:TagResource`, `logs:UntagResource`) instead of the deprecated `ListTagsLogGroup` / `TagLogGroup` / `UntagLogGroup` actions.
+- **ECS rollout completion race:** `aws ecs wait services-stable` can exit `0` while the PRIMARY deployment's `rolloutState` is still `IN_PROGRESS`, so the workflow now polls for a `COMPLETED` deployment on the expected task definition with steady task counts rather than using a one-shot rollback check.
+
 ## Security notes
 
 - **SSRF / DNS rebinding:** `UrlGuard` permits only `http`/`https`, ports 80/443 by default, and globally routable destination addresses. `PinnedNetworkBackend` connects only to the validated addresses instead of resolving the hostname again. The original hostname is still used for the HTTP `Host` header, TLS SNI and certificate verification.
@@ -152,8 +175,7 @@ No AWS credentials, OIDC, registry pushes or deployments are configured in the w
 ## Project status
 
 - **Complete and verified locally:** application, scheduler, storage backends, REST API, Prometheus metrics, JSON logging, tests, Docker image build and Docker Compose with real DynamoDB Local (table schema, TTL, conditional writes and persisted checks across scheduled slots verified). Ruff lint/format, pytest, Bandit, pip-audit, the Docker build and a Trivy image scan were run locally with no findings. The DynamoDB repository is also verified against Moto's DynamoDB implementation.
-- **Prepared but not executed on GitHub yet:** the GitHub Actions workflow itself (including its pinned-action wrappers and Terraform job).
-- **Prepared offline:** `infra/bootstrap` Terraform stack for the S3 state bucket, GitHub OIDC provider/deploy role, ECR repository and ECS task roles; `infra/app` network, DynamoDB table, observability, ECS Fargate service and baseline CloudWatch alarms; manual OIDC deployment workflow `.github/workflows/deploy.yml` and Stage 7 preflight/teardown runbook. Both roots validate with Terraform 1.11.0; nothing has been planned or applied against AWS.
-- **Deferred:** live AWS deployment, smoke verification and rollback execution. AWS deployment awaits explicit approval and the Stage 7 preflight checklist; no AWS resources were created and no AWS credentials were configured.
+- **Verified in GitHub Actions and on AWS:** CI lint/security/test, container build/scan and Terraform fmt/validate/config scan jobs pass. The manual OIDC workflow deployed the full `infra/app` stack, verified health, metrics and DynamoDB persistence, tested stateless task replacement and the `LiveTaskCount` SNS alarm, and destroyed the app stack cleanly.
+- **Infrastructure as code:** `infra/bootstrap` (S3 state bucket, GitHub OIDC provider/deploy role, ECR repository and ECS task roles) remains in place for future deployments; `infra/app` (network, DynamoDB table, observability, ECS Fargate service and baseline alarms) was validated live and torn down. See `infra/README.md` for deployment and manual bootstrap teardown steps.
 
 DynamoDB Local currently runs with `-inMemory`; stopping and removing its container deletes all stored checks. The Compose stack uses `amazon/dynamodb-local:latest` (observed version 3.3.2) and should be pinned to a tested tag before CI or shared use.
