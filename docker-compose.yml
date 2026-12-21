@@ -1,0 +1,45 @@
+name: cloudpulse
+
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    ports:
+      - "127.0.0.1:8001:8000"
+
+  dynamodb-init:
+    build: .
+    command: ["python", "-m", "cloudpulse.storage.bootstrap"]
+    environment:
+      CLOUDPULSE_DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+      CLOUDPULSE_TABLE_NAME: cloudpulse-checks
+      CLOUDPULSE_AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+    depends_on:
+      - dynamodb
+    restart: "no"
+
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      CLOUDPULSE_STORAGE: dynamodb
+      CLOUDPULSE_DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+      CLOUDPULSE_TABLE_NAME: cloudpulse-checks
+      CLOUDPULSE_AWS_REGION: us-east-1
+      CLOUDPULSE_CONFIG_PATH: /app/config/services.yaml
+      CLOUDPULSE_LOG_LEVEL: INFO
+      CLOUDPULSE_APP_VERSION: local-docker
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      dynamodb-init:
+        condition: service_completed_successfully

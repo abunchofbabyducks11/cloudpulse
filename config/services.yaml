@@ -1,0 +1,14 @@
+services:
+  - id: example
+    name: Example Domain
+    url: https://example.com/
+    interval_seconds: 60
+    timeout_seconds: 5
+    degraded_latency_ms: 2000
+
+  - id: python-org
+    name: Python.org
+    url: https://www.python.org/
+    interval_seconds: 60
+    timeout_seconds: 5
+    degraded_latency_ms: 2000
