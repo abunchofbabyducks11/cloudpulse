@@ -44,7 +44,7 @@ Real AWS deploy and teardown runs surfaced provider/API calls that are not obvio
 The GitHub OIDC deploy role in `infra/bootstrap/github_oidc.tf` is resource-scoped where AWS IAM supports it:
 
 - S3 state objects and `.tflock` lock object, ECR repository, DynamoDB table, CloudWatch log group, alarm name prefix, SNS topic/subscription ARNs, and `iam:PassRole` for the two ECS task roles only.
-- ECS cluster, service, task definition registration/deregistration (`task-definition/<name>:*`) and tasks are scoped to the deterministic ARNs of the `infra/app` stack. `ecs:DescribeTaskDefinition` is the exception and stays on `*` (see below).
+- ECS cluster, service, task definition registration (`task-definition/<name>:*`) and tasks are scoped to the deterministic ARNs of the `infra/app` stack. `ecs:DescribeTaskDefinition` and `ecs:DeregisterTaskDefinition` are exceptions and stay on `*` (see below).
 - EC2 network write and tag actions are limited to `vpc`, `subnet`, `internet-gateway`, `route-table` and `security-group` ARNs in this account and region (resource IDs are generated during apply, so resource-type wildcards are used).
 
 The following actions stay on `Resource = "*"` because AWS IAM does not support resource-level permissions for them:
@@ -52,6 +52,7 @@ The following actions stay on `Resource = "*"` because AWS IAM does not support 
 - `ec2:Describe*` — read-only EC2 describes.
 - `ecs:List*` — account-level ECS list APIs.
 - `ecs:DescribeTaskDefinition` — scoping it to the task-definition ARN causes Terraform's post-create read of `aws_ecs_task_definition` to fail with "couldn't find resource"; AWS requires `*` for this action.
+- `ecs:DeregisterTaskDefinition` — scoping it to the task-definition ARN fails task definition replacement with `AccessDeniedException ... on resource: *`; AWS requires `*` for this action too.
 - `ecr:GetAuthorizationToken` — account-level registry token.
 - `logs:DescribeLogGroups` and `cloudwatch:DescribeAlarms` — account-level discovery calls.
 - `sts:GetCallerIdentity` — no resource exists before the call.

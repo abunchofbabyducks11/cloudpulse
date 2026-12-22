@@ -209,13 +209,9 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid    = "EcsTaskDefinitionManagement"
-    effect = "Allow"
-
-    actions = [
-      "ecs:DeregisterTaskDefinition",
-      "ecs:RegisterTaskDefinition",
-    ]
+    sid     = "EcsTaskDefinitionRegistration"
+    effect  = "Allow"
+    actions = ["ecs:RegisterTaskDefinition"]
 
     resources = [local.ecs_task_definition_arn]
   }
@@ -246,15 +242,17 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid    = "EcsAccountLevelRead"
+    sid    = "EcsAccountLevelTaskDefinitionActions"
     effect = "Allow"
 
     # AWS ECS List* actions are account-scoped and require Resource "*".
-    # ecs:DescribeTaskDefinition also requires "*": scoping it to the
-    # task-definition ARN makes Terraform's post-create read fail with
-    # "couldn't find resource".
+    # ecs:DescribeTaskDefinition and ecs:DeregisterTaskDefinition also require
+    # "*": scoping them to the task-definition ARN makes Terraform's
+    # post-create read fail with "couldn't find resource" and blocks
+    # replacement/deregistration with AccessDenied.
     actions = [
       "ecs:DescribeTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
       "ecs:ListClusters",
       "ecs:ListServices",
       "ecs:ListTaskDefinitionFamilies",
