@@ -192,7 +192,7 @@ CloudPulse was deployed to AWS (`us-east-1`) as a single-task ECS Fargate servic
 - Response bodies are not downloaded. Redirects are not followed by default; redirect targets are revalidated when enabled.
 - Probe URLs are not logged by the `httpx` client logger; request logs omit query strings.
 - There is no admin API in this version: monitored services are configured in version control. Plain HTTP is for localhost only; public deployment will require HTTPS.
-- **Deploy role IAM scope:** the GitHub OIDC deploy role in `infra/bootstrap` is scoped to the specific state objects, ECR repository, DynamoDB table, ECS cluster/service/task definitions/tasks, log group, alarms, SNS topic and task roles it manages; EC2 network writes are limited to network resource types in the account/region. Actions where AWS IAM requires `Resource = "*"` (for example `ec2:Describe*`, `ecs:List*`, `ecr:GetAuthorizationToken`, `logs:DescribeLogGroups`, `cloudwatch:DescribeAlarms` and `sts:GetCallerIdentity`) remain unscoped — see `infra/README.md`.
+- **Deploy role IAM scope:** the GitHub OIDC deploy role in `infra/bootstrap` is scoped to the specific state objects, ECR repository, DynamoDB table, ECS cluster/service/task definitions/tasks, log group, alarms, SNS topic and task roles it manages; EC2 network writes are limited to network resource types in the account/region. Actions where AWS IAM requires `Resource = "*"` (for example `ec2:Describe*`, `ecs:List*`, `ecs:DescribeTaskDefinition`, `ecr:GetAuthorizationToken`, `logs:DescribeLogGroups`, `cloudwatch:DescribeAlarms` and `sts:GetCallerIdentity`) remain unscoped — see `infra/README.md`.
 
 ## Project status
 
