@@ -174,9 +174,9 @@ CloudPulse was deployed to AWS (`us-east-1`) as a single-task ECS Fargate servic
 
 ![Stateless replacement task after scale cycle](docs/images/final.png)
 
-**Live CloudWatch alarm and SNS email** — `LiveTaskCount` missing-data alarm transitioning from `INSUFFICIENT_DATA` to `ALARM` and delivered via SNS email (redacted). *Screenshot pending replacement with a true `OK` → `ALARM` capture after a redeploy and scale-to-zero.*
+**Live CloudWatch alarm and SNS email** — verified `LiveTaskCount` alarm transitioning from `OK` to `ALARM` after scaling the ECS service from 1 to 0, delivered via SNS email (redacted):
 
-![LiveTaskCount missing-data alarm email](docs/images/alarm_2.png)
+![LiveTaskCount OK to ALARM SNS alarm email](docs/images/alarm.png)
 
 ## Real-World IAM & Deployment Lessons Learned
 
