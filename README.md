@@ -72,6 +72,16 @@ Then open:
 
 All ports bind to `127.0.0.1` only. Stop the stack with `docker compose --profile monitoring down`; add `-v` to remove the Prometheus and Grafana data volumes. Configs live under `monitoring/`.
 
+### Local Observability (Prometheus & Grafana)
+
+**Grafana dashboard** — the pre-provisioned **CloudPulse Overview** dashboard showing total checks (34 up), check rate over time, p50/p95 latency, service status (UP), and 1h uptime (100.0%) for `python-org` and `example`:
+
+![Grafana CloudPulse Overview dashboard](docs/images/grafana.png)
+
+**Prometheus query UI** — confirming active scraping of `app:8000` for `cloudpulse_checks_total` and `cloudpulse_service_up`:
+
+![Prometheus query UI scraping app:8000](docs/images/prometheus.png)
+
 ## API
 
 | Method | Path | Description |
