@@ -3,20 +3,19 @@
 Terraform is split into two roots:
 
 - `infra/bootstrap` — applied once by the account owner with an administrative identity: S3 state bucket, GitHub OIDC provider and deploy role, ECR repository, ECS task roles.
-- `infra/app` — application stack (network, DynamoDB, observability, ECS Fargate service and alarms implemented offline), using the S3 backend with Terraform native lockfile support and the bootstrap outputs.
+- `infra/app` — application stack (network, DynamoDB, observability, ECS Fargate service and alarms), using the S3 backend with Terraform native lockfile support and the bootstrap outputs.
 
 Terraform `>= 1.11.0` is required.
 
 The OIDC trust policy allows one environment-scoped subject. By default it derives the legacy prefix `repo:<github_repository>`; set `github_oidc_sub_claim_prefix` to your exact immutable subject prefix (for example `repo:OWNER@OWNER-ID/REPO@REPO-ID`) before Stage 7 if required. `thumbprint_list` is omitted because it is optional in AWS provider `~> 6.0` and AWS trusts GitHub's root CA directly.
 
-## Current status (Steps 1–4, offline)
+## Current status
 
-No AWS credentials were configured and no resources have been applied or planned. CI runs `terraform fmt -check`, `terraform validate`, and offline Trivy IaC config scanning against Terraform roots without a backend or AWS credentials.
-
-- `infra/bootstrap`: S3 state bucket, GitHub OIDC provider/deploy role, ECR repository and ECS task roles.
-- `infra/app`: VPC, two public subnets, Internet Gateway and routing, task security group, DynamoDB table and TTL, CloudWatch log group, SNS topic and email subscription, ECS cluster/task definition/service, and three baseline CloudWatch alarms.
-- `.github/workflows/deploy.yml`: manual-only deployment/teardown workflow using GitHub OIDC.
-- Not yet executed: any `terraform plan`/`apply`, real AWS deployment and live smoke verification.
+- `infra/bootstrap` has been applied by the account owner: the S3 state bucket, GitHub OIDC provider and deploy role, ECR repository (`cloudpulse-dev`) and ECS task roles remain in place for future deployments.
+- `infra/app` was deployed to AWS (`us-east-1`) through the manual GitHub Actions OIDC workflow and verified live: `/health/live`, `/health/ready`, `/metrics`, DynamoDB persistence across task replacement (12 → 16 checks), and the CloudWatch `LiveTaskCount` SNS email alarm.
+- `infra/app` was subsequently destroyed cleanly through the same workflow (`destroy=true`, `confirm_deploy=DESTROY`). No app-stack AWS resources remain.
+- `.github/workflows/deploy.yml` is a manual-only deployment/teardown workflow using GitHub OIDC.
+- CI runs `terraform fmt -check`, `terraform validate`, and offline Trivy IaC config scanning against Terraform roots without a backend or AWS credentials.
 
 Bootstrap keeps its own state locally (`terraform.tfstate` is ignored). Keep that file secure and backed up; never commit it.
 
@@ -60,7 +59,7 @@ Real AWS deploy and teardown runs surfaced provider/API calls that are not obvio
 - The workflow builds and Trivy-scans the image, pushes an immutable `${{ github.sha }}` tag to ECR, runs Terraform init/plan/apply through OIDC, polls the ECS PRIMARY deployment until it completes on the Terraform-applied task definition with steady task counts (failing on failure, rollback or timeout), and prints `/health/live`, `/health/ready` and version verification instructions. It does not print secret values.
 - With `destroy=true` and confirmation `DESTROY`, it applies a Terraform destroy plan for `infra/app` only. Bootstrap teardown remains manual.
 
-## Stage 7 preflight checklist
+## Deployment preflight checklist (reference for future deployments)
 
 1. **Account and credits:** verify the AWS Free account plan permits ECS Fargate, ECR, DynamoDB, CloudWatch, SNS, S3, IAM OIDC/roles and Budgets in `us-east-1`; confirm promotional credit coverage and the one-month post-redemption expiry before redeeming the $100 credit window. Do not redeem credits until ready to deploy and verify within the window.
 2. **Budgets first:** create AWS Budget alerts (for example at $10, $25 and $50) before any Terraform apply, and verify the alert email.
@@ -71,14 +70,14 @@ Real AWS deploy and teardown runs surfaced provider/API calls that are not obvio
    Set `github_oidc_sub_claim_prefix` to that prefix (do not commit `terraform.tfvars`). If the command reports the legacy prefix, the variable may be omitted.
 4. **GitHub Environment protection:** on GitHub Free, required reviewers/environment protection rules require a **public** repository (or a paid plan for private repositories). Configure Environment `production`, branch restriction `main`, and confirmation protection as available.
 5. **Secrets hygiene:** supply the real IP `/32` and email only in untracked `infra/bootstrap/terraform.tfvars` / `infra/app/terraform.tfvars` for manual Terraform, or in GitHub Environment secrets for the workflow. Never commit a real `terraform.tfvars`, credentials or state.
-6. **Bootstrap once:** with an MFA-protected administrative identity, copy `infra/bootstrap/terraform.tfvars.example` to untracked `terraform.tfvars`, run `terraform init`, review `terraform plan`, then `terraform apply`. Record outputs for the GitHub Environment variables and keep local bootstrap state secure.
+6. **Bootstrap (already applied; repeat only when recreating from scratch):** with an MFA-protected administrative identity, copy `infra/bootstrap/terraform.tfvars.example` to untracked `terraform.tfvars`, run `terraform init`, review `terraform plan`, then `terraform apply`. Record outputs for the GitHub Environment variables and keep local bootstrap state secure.
 7. **Confirm SNS subscription:** after the first app apply, confirm the email subscription sent by SNS; alarms will not notify until confirmed.
 8. **Deploy manually:** run the manual workflow with `confirm_deploy=DEPLOY`; verify `/health/live`, `/health/ready` (exact version SHA), `/api/v1/services` and `/metrics` from an address inside `ALLOWED_INGRESS_CIDR`, and confirm ECS task and alarm state in the console.
 9. **ECS scale-to-zero caveat:** scaling `desired_count` to `0` (or stopping the service) intentionally trips the `LiveTaskCount < 1` alarm because missing data is `breaching`. Do not treat that as a silent maintenance mode; disable/adjust the alarm before planned downtime.
 
-## Stage 7 teardown runbook
+## Teardown runbook
 
-1. **Destroy `infra/app` first:** run the manual workflow with `destroy=true` and `confirm_deploy=DESTROY` (or manually run `terraform init` with the same `-backend-config` values and `terraform destroy` using real non-secret variables). Do not destroy bootstrap while app resources exist.
+1. **Destroy `infra/app` first:** run the manual workflow with `destroy=true` and `confirm_deploy=DESTROY` (or manually run `terraform init` with the same `-backend-config` values and `terraform destroy` using real non-secret variables). This was used to destroy the initial PoC app stack cleanly. Do not destroy bootstrap while app resources exist.
 2. **Verify app teardown:** confirm ECS service/tasks, DynamoDB `cloudpulse-checks`, CloudWatch log group and alarms, SNS topic/subscription, VPC/subnets/IGW/route tables and security group are gone.
 3. **Optional bootstrap teardown:** only after app is gone, use the admin identity. Before `terraform destroy` in `infra/bootstrap`, remove ECR images from `cloudpulse-dev` and empty versioned state objects (including `.tflock`) if necessary; the S3 state bucket and ECR repository do not force-delete non-empty contents by default. Destroying bootstrap removes the state bucket, OIDC provider/deploy role, ECR repository and task roles.
 4. **Verify zero billable resources:** check Billing/Cost Explorer the next day and list resources by tag (`Project=cloudpulse`) or service: ECS clusters/services/tasks, EC2 VPCs/IGW/security groups, DynamoDB tables, CloudWatch log groups/alarms, SNS topics/subscriptions, ECR repositories, IAM roles/OIDC provider and the S3 state bucket. Remove leftover budget alerts if desired.

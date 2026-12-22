@@ -57,6 +57,21 @@ This starts:
 
 The app container reads `./config` read-only. Stop and remove containers with `docker compose down`.
 
+### Local monitoring (Prometheus + Grafana)
+
+Launch the full stack with local Prometheus and Grafana (no AWS resources, zero cost):
+
+```bash
+docker compose --profile monitoring up --build
+```
+
+Then open:
+
+- <http://localhost:3000> — Grafana, provisioned with the Prometheus datasource and the **CloudPulse Overview** dashboard (total checks up/degraded/down, check rate, p50/p95 check latency from the histogram, and per-service status/uptime). Anonymous view access is enabled for local development; to edit dashboards, sign in with Grafana's default local credentials `admin` / `admin`.
+- <http://localhost:9090> — Prometheus, scraping `app:8000/metrics` every 15 seconds.
+
+All ports bind to `127.0.0.1` only. Stop the stack with `docker compose --profile monitoring down`; add `-v` to remove the Prometheus and Grafana data volumes. Configs live under `monitoring/`.
+
 ## API
 
 | Method | Path | Description |
