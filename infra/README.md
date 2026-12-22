@@ -39,6 +39,24 @@ Real AWS deploy and teardown runs surfaced provider/API calls that are not obvio
 - `ec2:DescribeNetworkInterfaces` — required during `terraform destroy` when deleting the security group and subnets, even though the service has no load balancer.
 - CloudWatch Logs tagging uses the current `ListTagsForResource`/`TagResource`/`UntagResource` actions instead of the deprecated log-group tagging actions.
 
+### Deploy role IAM scope
+
+The GitHub OIDC deploy role in `infra/bootstrap/github_oidc.tf` is resource-scoped where AWS IAM supports it:
+
+- S3 state objects and `.tflock` lock object, ECR repository, DynamoDB table, CloudWatch log group, alarm name prefix, SNS topic/subscription ARNs, and `iam:PassRole` for the two ECS task roles only.
+- ECS cluster, service, task definition revisions (`task-definition/<name>:*`) and tasks are scoped to the deterministic ARNs of the `infra/app` stack.
+- EC2 network write and tag actions are limited to `vpc`, `subnet`, `internet-gateway`, `route-table` and `security-group` ARNs in this account and region (resource IDs are generated during apply, so resource-type wildcards are used).
+
+The following actions stay on `Resource = "*"` because AWS IAM does not support resource-level permissions for them:
+
+- `ec2:Describe*` — read-only EC2 describes.
+- `ecs:List*` — account-level ECS list APIs.
+- `ecr:GetAuthorizationToken` — account-level registry token.
+- `logs:DescribeLogGroups` and `cloudwatch:DescribeAlarms` — account-level discovery calls.
+- `sts:GetCallerIdentity` — no resource exists before the call.
+
+This is targeted narrowing rather than blanket least privilege: the deploy role can still create and destroy the network, ECS, DynamoDB, logging, alarm and SNS resources above within the account/region.
+
 ## Manual deploy workflow
 
 `.github/workflows/deploy.yml` is triggered only by `workflow_dispatch`; it never runs on push or pull request.

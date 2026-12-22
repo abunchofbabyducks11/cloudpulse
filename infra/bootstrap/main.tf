@@ -31,4 +31,11 @@ locals {
   log_group_arn    = "arn:${local.partition}:logs:${var.aws_region}:${local.account_id}:log-group:${local.log_group_name}"
   alarm_arn_prefix = "arn:${local.partition}:cloudwatch:${var.aws_region}:${local.account_id}:alarm:${local.name_prefix}-"
   sns_topic_arn    = "arn:${local.partition}:sns:${var.aws_region}:${local.account_id}:${local.name_prefix}-alerts"
+
+  # Deterministic ECS ARNs matching infra/app naming so the bootstrap stack
+  # does not depend on infra/app and can scope ECS actions to these resources.
+  ecs_cluster_arn         = "arn:${local.partition}:ecs:${var.aws_region}:${local.account_id}:cluster/${local.name_prefix}-cluster"
+  ecs_service_arn         = "arn:${local.partition}:ecs:${var.aws_region}:${local.account_id}:service/${local.name_prefix}-cluster/${local.name_prefix}-app"
+  ecs_task_definition_arn = "arn:${local.partition}:ecs:${var.aws_region}:${local.account_id}:task-definition/${local.name_prefix}-app:*"
+  ecs_task_arn_prefix     = "arn:${local.partition}:ecs:${var.aws_region}:${local.account_id}:task/${local.name_prefix}-cluster/"
 }

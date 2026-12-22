@@ -69,9 +69,10 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid       = "EcrLogin"
-    effect    = "Allow"
-    actions   = ["ecr:GetAuthorizationToken"]
+    sid     = "EcrLogin"
+    effect  = "Allow"
+    actions = ["ecr:GetAuthorizationToken"]
+    # AWS requires Resource "*" for GetAuthorizationToken (no resource-level support).
     resources = ["*"]
   }
 
@@ -113,9 +114,12 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid    = "VpcAndNetworking"
+    sid    = "VpcNetworkingWrite"
     effect = "Allow"
 
+    # Network resource actions support resource-level permissions; scope them
+    # to these resource types in this account and region. Resource IDs are
+    # generated during apply, so ARN-type wildcards are required.
     actions = [
       "ec2:AttachInternetGateway",
       "ec2:AssociateRouteTable",
@@ -135,6 +139,31 @@ data "aws_iam_policy_document" "github_deploy" {
       "ec2:DeleteSubnet",
       "ec2:DeleteTags",
       "ec2:DeleteVpc",
+      "ec2:DetachInternetGateway",
+      "ec2:DisassociateRouteTable",
+      "ec2:ModifySubnetAttribute",
+      "ec2:ModifyVpcAttribute",
+      "ec2:RevokeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
+      "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
+    ]
+
+    resources = [
+      "arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:vpc/*",
+      "arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:subnet/*",
+      "arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:internet-gateway/*",
+      "arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:route-table/*",
+      "arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:security-group/*",
+    ]
+  }
+
+  statement {
+    sid    = "VpcNetworkingDescribe"
+    effect = "Allow"
+
+    # AWS EC2 Describe* actions do not support resource-level permissions.
+    actions = [
       "ec2:DescribeAccountAttributes",
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeInternetGateways",
@@ -147,52 +176,97 @@ data "aws_iam_policy_document" "github_deploy" {
       "ec2:DescribeTags",
       "ec2:DescribeVpcAttribute",
       "ec2:DescribeVpcs",
-      "ec2:DetachInternetGateway",
-      "ec2:DisassociateRouteTable",
-      "ec2:ModifySubnetAttribute",
-      "ec2:ModifyVpcAttribute",
-      "ec2:RevokeSecurityGroupEgress",
-      "ec2:RevokeSecurityGroupIngress",
-      "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
-      "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
     ]
 
     resources = ["*"]
   }
 
   statement {
-    sid    = "EcsManagement"
+    sid    = "EcsClusterManagement"
     effect = "Allow"
 
     actions = [
       "ecs:CreateCluster",
-      "ecs:CreateService",
       "ecs:DeleteCluster",
-      "ecs:DeleteService",
-      "ecs:DeregisterTaskDefinition",
       "ecs:DescribeClusters",
+    ]
+
+    resources = [local.ecs_cluster_arn]
+  }
+
+  statement {
+    sid    = "EcsServiceManagement"
+    effect = "Allow"
+
+    actions = [
+      "ecs:CreateService",
+      "ecs:DeleteService",
       "ecs:DescribeServices",
+      "ecs:UpdateService",
+    ]
+
+    resources = [local.ecs_service_arn]
+  }
+
+  statement {
+    sid    = "EcsTaskDefinitionManagement"
+    effect = "Allow"
+
+    actions = [
+      "ecs:DeregisterTaskDefinition",
       "ecs:DescribeTaskDefinition",
-      "ecs:DescribeTasks",
+      "ecs:RegisterTaskDefinition",
+    ]
+
+    resources = [local.ecs_task_definition_arn]
+  }
+
+  statement {
+    sid     = "EcsTaskDescribe"
+    effect  = "Allow"
+    actions = ["ecs:DescribeTasks"]
+
+    resources = ["${local.ecs_task_arn_prefix}*"]
+  }
+
+  statement {
+    sid    = "EcsTagging"
+    effect = "Allow"
+
+    actions = [
+      "ecs:ListTagsForResource",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+    ]
+
+    resources = [
+      local.ecs_cluster_arn,
+      local.ecs_service_arn,
+      local.ecs_task_definition_arn,
+    ]
+  }
+
+  statement {
+    sid    = "EcsList"
+    effect = "Allow"
+
+    # AWS ECS List* actions are account-scoped and require Resource "*".
+    actions = [
       "ecs:ListClusters",
       "ecs:ListServices",
-      "ecs:ListTagsForResource",
       "ecs:ListTaskDefinitionFamilies",
       "ecs:ListTaskDefinitions",
       "ecs:ListTasks",
-      "ecs:RegisterTaskDefinition",
-      "ecs:TagResource",
-      "ecs:UntagResource",
-      "ecs:UpdateService",
     ]
 
     resources = ["*"]
   }
 
   statement {
-    sid       = "CloudWatchLogsDescribe"
-    effect    = "Allow"
-    actions   = ["logs:DescribeLogGroups"]
+    sid     = "CloudWatchLogsDescribe"
+    effect  = "Allow"
+    actions = ["logs:DescribeLogGroups"]
+    # logs:DescribeLogGroups does not support resource-level permissions.
     resources = ["*"]
   }
 
@@ -218,9 +292,10 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid       = "CloudWatchAlarmsDescribe"
-    effect    = "Allow"
-    actions   = ["cloudwatch:DescribeAlarms"]
+    sid     = "CloudWatchAlarmsDescribe"
+    effect  = "Allow"
+    actions = ["cloudwatch:DescribeAlarms"]
+    # cloudwatch:DescribeAlarms does not support resource-level permissions.
     resources = ["*"]
   }
 
@@ -283,9 +358,10 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid       = "CallerIdentity"
-    effect    = "Allow"
-    actions   = ["sts:GetCallerIdentity"]
+    sid     = "CallerIdentity"
+    effect  = "Allow"
+    actions = ["sts:GetCallerIdentity"]
+    # STS GetCallerIdentity cannot be scoped to a resource; "*" is required.
     resources = ["*"]
   }
 }

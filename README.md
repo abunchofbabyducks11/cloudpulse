@@ -2,6 +2,10 @@
 
 CloudPulse is a cloud-native service health monitoring platform. It periodically checks configured public HTTP(S) services, records availability, latency and HTTP status, and exposes the results through a REST API and Prometheus-compatible metrics.
 
+![CloudPulse Overview dashboard in Grafana](docs/images/grafana.png)
+
+*The pre-provisioned Grafana dashboard showing total checks (34 up), check rate over time, p50/p95 latency, service status (UP), and 1h uptime (100.0%) for `python-org` and `example` — see [Local monitoring](#local-monitoring-prometheus--grafana).*
+
 The application runs locally for development and was deployed to AWS for a live PoC run that was subsequently torn down cleanly; see [Verified AWS Deployment](#verified-aws-deployment).
 
 ## Architecture
@@ -43,7 +47,7 @@ The in-memory backend is for quick local demonstration and tests; its data is lo
 
 ## Docker Compose (DynamoDB Local)
 
-Docker Desktop must be integrated with this WSL2 distribution. The application and DynamoDB Local ports are bound to `127.0.0.1` only.
+The application and DynamoDB Local ports are bound to `127.0.0.1` only.
 
 ```bash
 docker compose up --build
@@ -67,20 +71,12 @@ docker compose --profile monitoring up --build
 
 Then open:
 
-- <http://localhost:3000> — Grafana, provisioned with the Prometheus datasource and the **CloudPulse Overview** dashboard (total checks up/degraded/down, check rate, p50/p95 check latency from the histogram, and per-service status/uptime). Anonymous view access is enabled for local development; to edit dashboards, sign in with Grafana's default local credentials `admin` / `admin`.
-- <http://localhost:9090> — Prometheus, scraping `app:8000/metrics` every 15 seconds.
-
-All ports bind to `127.0.0.1` only. Stop the stack with `docker compose --profile monitoring down`; add `-v` to remove the Prometheus and Grafana data volumes. Configs live under `monitoring/`.
-
-### Local Observability (Prometheus & Grafana)
-
-**Grafana dashboard** — the pre-provisioned **CloudPulse Overview** dashboard showing total checks (34 up), check rate over time, p50/p95 latency, service status (UP), and 1h uptime (100.0%) for `python-org` and `example`:
-
-![Grafana CloudPulse Overview dashboard](docs/images/grafana.png)
-
-**Prometheus query UI** — confirming active scraping of `app:8000` for `cloudpulse_checks_total` and `cloudpulse_service_up`:
+- <http://localhost:3000> — Grafana, provisioned with the Prometheus datasource and the **CloudPulse Overview** dashboard (see screenshot at the top of this README). Anonymous view access is enabled for local development; to edit dashboards, sign in with Grafana's default local credentials `admin` / `admin`.
+- <http://localhost:9090> — Prometheus, scraping `app:8000/metrics` every 15 seconds. The query UI confirms active scraping of `app:8000` for `cloudpulse_checks_total` and `cloudpulse_service_up`:
 
 ![Prometheus query UI scraping app:8000](docs/images/prometheus.png)
+
+All ports bind to `127.0.0.1` only. Stop the stack with `docker compose --profile monitoring down`; add `-v` to remove the Prometheus and Grafana data volumes. Configs live under `monitoring/`.
 
 ## API
 
@@ -178,7 +174,7 @@ CloudPulse was deployed to AWS (`us-east-1`) as a single-task ECS Fargate servic
 
 ![Stateless replacement task after scale cycle](docs/images/final.png)
 
-**Live CloudWatch alarm and SNS email** — `LiveTaskCount` missing-data alarm transitioning from `INSUFFICIENT_DATA` to `ALARM` and delivered via SNS email (redacted):
+**Live CloudWatch alarm and SNS email** — `LiveTaskCount` missing-data alarm transitioning from `INSUFFICIENT_DATA` to `ALARM` and delivered via SNS email (redacted). *Screenshot pending replacement with a true `OK` → `ALARM` capture after a redeploy and scale-to-zero.*
 
 ![LiveTaskCount missing-data alarm email](docs/images/alarm_2.png)
 
@@ -196,6 +192,7 @@ CloudPulse was deployed to AWS (`us-east-1`) as a single-task ECS Fargate servic
 - Response bodies are not downloaded. Redirects are not followed by default; redirect targets are revalidated when enabled.
 - Probe URLs are not logged by the `httpx` client logger; request logs omit query strings.
 - There is no admin API in this version: monitored services are configured in version control. Plain HTTP is for localhost only; public deployment will require HTTPS.
+- **Deploy role IAM scope:** the GitHub OIDC deploy role in `infra/bootstrap` is scoped to the specific state objects, ECR repository, DynamoDB table, ECS cluster/service/task definitions/tasks, log group, alarms, SNS topic and task roles it manages; EC2 network writes are limited to network resource types in the account/region. Actions where AWS IAM requires `Resource = "*"` (for example `ec2:Describe*`, `ecs:List*`, `ecr:GetAuthorizationToken`, `logs:DescribeLogGroups`, `cloudwatch:DescribeAlarms` and `sts:GetCallerIdentity`) remain unscoped — see `infra/README.md`.
 
 ## Project status
 
